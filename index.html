@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0c1a1e">
+<title>Findway</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2224%22%20fill%3D%22%230c1a1e%22%2F%3E%3Cpath%20d%3D%22M50%2014%2080%2031v38L50%2086%2020%2069V31z%22%20fill%3D%22%2317303a%22%2F%3E%3Cpath%20d%3D%22M50%2014v72L20%2069V31z%22%20fill%3D%22%23fff%22%20opacity%3D%22.06%22%2F%3E%3Cpath%20d%3D%22M50%2022%2060%2036%2050%2051%2040%2036z%22%20fill%3D%22%23ff5533%22%2F%3E%3Cpath%20d%3D%22M45.500%2057h9l5.500%2023H40z%22%20fill%3D%22%23eef2f1%22%2F%3E%3C%2Fsvg%3E">
+<style>
+html{color-scheme:dark;background:#0c1a1e;color:#eef2f1;font:17px/1.6 system-ui,sans-serif}
+body{margin:0;min-height:100svh;display:grid;place-content:center;padding:24px;box-sizing:border-box}
+main{width:min(400px,100%)}h1{font-size:28px;line-height:1.2;margin:0 0 10px}p{margin:0 0 22px;color:#a9bdc1}
+label{display:block;font-weight:600;margin-bottom:8px}input{width:100%;box-sizing:border-box;height:52px;padding:0 16px;border-radius:14px;border:1px solid #27434d;background:#17303a;color:inherit;font:inherit}
+button{width:100%;height:52px;margin-top:12px;border:0;border-radius:14px;background:#ff5533;color:#0c1a1e;font:600 17px system-ui,sans-serif;cursor:pointer}
+:focus-visible{outline:2px solid #ff8a63;outline-offset:3px}[role=alert]{color:#ff8d85;margin:12px 0 0}
+</style>
+</head>
+<body>
+<main id="wait"><p role="status" id="say">Opening&hellip;</p></main>
+<main id="ask" hidden><h1>This page is locked</h1><p>It opens with the full link. Ask the person who sent you here for it.</p>
+<form><label for="paste">Paste the full link</label><input id="paste" autocomplete="off" autocapitalize="none" spellcheck="false" required><button>Open</button><p role="alert" id="wrong"></p></form></main>
+<noscript><p>Please switch on JavaScript to open this page.</p></noscript>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id)
+  const keep = { get: () => { try { return localStorage.getItem('findway-site') } catch { return null } }, set: (k) => { try { localStorage.setItem('findway-site', k) } catch {} } }
+  const inLink = (s) => (s.match(/k=([\w-]{22})/) || s.trim().match(/^([\w-]{22})$/) || [])[1]
+  const part = async (name, key) => {
+    const got = await fetch(name + '.bin', { cache: 'no-cache' })
+    if (!got.ok) throw new Error('offline')
+    const bytes = new Uint8Array(await got.arrayBuffer())
+    const raw = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+    const k = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt'])
+    const open = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.subarray(0, 12) }, k, bytes.subarray(12)).catch(() => { throw new Error('key') })
+    return new Response(new Blob([open]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
+  }
+  const enter = async (key) => {
+    const html = await part('page', key)
+    keep.set(key)
+    window.findwayPart = (name) => part(name, key)
+    window.findwayLink = location.origin + location.pathname + '#k=' + key
+    if (/k=/.test(location.hash)) history.replaceState(null, '', location.pathname + '#now')
+    document.open(); document.write(html); document.close()
+  }
+  const ask = () => { $('wait').hidden = true; $('ask').hidden = false }
+  $('ask').querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault(); $('wrong').textContent = ''
+    const key = inLink($('paste').value)
+    try { if (!key) throw new Error('key'); await enter(key) } catch (x) { $('wrong').textContent = x.message === 'key' ? 'That link does not open this page. Copy all of it, also the part after the #.' : 'No connection. Try again in a moment.' }
+  })
+  const key = inLink(location.hash) || keep.get()
+  if (!key) return ask()
+  try { await enter(key) } catch (x) { x.message === 'key' ? ask() : ($('say').textContent = 'No connection. Reload the page to try again.') }
+})()
+</script>
+</body>
+</html>
